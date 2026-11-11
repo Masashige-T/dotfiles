@@ -66,8 +66,12 @@ brew bundle --file=~/Desktop/dotfiles/Brewfile
 # Rust
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-# Node (Volta)
-volta install node
+# Node (fnm と yarn は Brewfile で入る。プロジェクトのバージョンは cd 時に自動切替)
+fnm install 22
+fnm default 22
+
+# pnpm (公式 standalone。シェル設定は .bash_profile で管理するので書き換えさせない)
+curl -fsSL https://get.pnpm.io/install.sh | env PNPM_NO_MODIFY_PATH=1 sh -
 
 # Ruby (rbenv)
 rbenv install 3.4.3

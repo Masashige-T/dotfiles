@@ -15,6 +15,10 @@ brew "starship"
 brew "tree"
 brew "uv"
 
+# Node
+brew "fnm"
+brew "yarn"
+
 # Ruby
 brew "ruby-build"
 brew "rbenv"

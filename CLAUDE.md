@@ -22,7 +22,7 @@ brew bundle dump --file=~/Desktop/dotfiles/Brewfile --force
 ## Architecture
 
 - **`setup.sh`** — Creates symlinks from this repo into `$HOME` and `~/.config/`. Also generates shell completions (npm, pnpm) into Homebrew's `bash_completion.d`.
-- **`.bash_profile`** — Login shell: Homebrew, PATH setup (rbenv, Volta, Cargo, Bun, OrbStack), bash-completion. Sources `.bashrc`.
+- **`.bash_profile`** — Login shell: Homebrew, PATH setup (rbenv, fnm, pnpm, Cargo, Bun, OrbStack), bash-completion. Sources `.bashrc`.
 - **`.bashrc`** — Interactive shell: only initializes Starship prompt.
 - **`starship.toml`** — Starship prompt config with Tokyo Night theme and Nerd Font icons. Shows directory, git, and language versions (Node, Bun, Ruby, Rust, Python, Go, PHP).
 - **`ghostty/config`** — Ghostty terminal: JetBrainsMono Nerd Font, Tokyo Night palette, semi-transparent background. Shell is `/opt/homebrew/bin/bash --login`.
@@ -59,4 +59,4 @@ CI runs the same checks on push/PR to `main` via `.github/workflows/ci.yml`.
 ## Notes
 
 - README and commit messages are in Japanese.
-- Runtime version managers (rbenv, Volta) are configured in `.bash_profile` but installed separately — not via `setup.sh`.
+- Runtime version managers (rbenv, fnm) are configured in `.bash_profile`; fnm and yarn come from the Brewfile, pnpm from its standalone installer (`PNPM_NO_MODIFY_PATH=1` so it never edits shell config). Corepack is intentionally not used (dropped from Node 25+).
