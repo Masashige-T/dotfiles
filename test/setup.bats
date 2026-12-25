@@ -1,28 +1,36 @@
 #!/usr/bin/env bats
 
+WT_PACKAGE_DIR="AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState"
+
 setup() {
   TEST_HOME="$(mktemp -d)"
   export HOME="$TEST_HOME"
   DOTFILES_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   export DOTFILES_DIR
 
-  # Put stub brew on PATH and create fake completion dir
-  export PATH="${DOTFILES_DIR}/test/stubs:${PATH}"
+  STUB_DIR="$(mktemp -d)"
   FAKE_HOMEBREW="$(mktemp -d)"
   export FAKE_HOMEBREW
-  mkdir -p "$FAKE_HOMEBREW/etc/bash_completion.d"
+  export PATH="$STUB_DIR:$DOTFILES_DIR/test/stubs:$PATH"
 
-  # Linux スタブ用（テストごとにリセット）
-  STUB_DIR=""
+  export WT_USERS_DIR="$TEST_HOME/no-windows/Users"
 }
 
 teardown() {
-  rm -rf "$TEST_HOME"
-  rm -rf "$FAKE_HOMEBREW"
-  if [ -n "${STUB_DIR:-}" ]; then rm -rf "$STUB_DIR"; fi
+  rm -rf "$TEST_HOME" "$STUB_DIR" "$FAKE_HOMEBREW"
 }
 
-# ヘルパー: run 失敗時に出力を表示
+stub_os() {
+  printf '#!/bin/bash\necho "%s"\n' "$1" > "$STUB_DIR/uname"
+  chmod +x "$STUB_DIR/uname"
+}
+
+create_windows_terminal_dir() {
+  WT_USERS_DIR="$TEST_HOME/windows/Users"
+  WT_STATE_DIR="$WT_USERS_DIR/testuser/$WT_PACKAGE_DIR"
+  mkdir -p "$WT_STATE_DIR"
+}
+
 assert_success() {
   if [ "$status" -ne 0 ]; then
     echo "setup.sh failed with status $status" >&2
@@ -31,97 +39,79 @@ assert_success() {
   fi
 }
 
+assert_linked() {
+  local target="$1" src="$2"
+  [ -L "$target" ]
+  [ "$(readlink "$target")" = "$src" ]
+  [ -e "$target" ]
+}
+
 @test "dotfiles がホームディレクトリにリンクされること" {
   run bash "$DOTFILES_DIR/setup.sh"
   assert_success
 
-  [ -L "$HOME/.bash_profile" ]
-  [ -L "$HOME/.bashrc" ]
-  [ -L "$HOME/.gitconfig" ]
-  [ -L "$HOME/.gitignore_global" ]
-  [ "$(readlink "$HOME/.bash_profile")" = "$DOTFILES_DIR/.bash_profile" ]
-}
-
-@test "macOS で ghostty/config がリンクされること" {
-  if [[ "$(/usr/bin/uname -s)" != "Darwin" ]]; then
-    skip "macOS only"
-  fi
-
-  run bash "$DOTFILES_DIR/setup.sh"
-  assert_success
-
-  [ -L "$HOME/.config/ghostty/config" ]
-  [ "$(readlink "$HOME/.config/ghostty/config")" = "$DOTFILES_DIR/ghostty/config" ]
-}
-
-@test "Linux で ghostty/config がスキップされること" {
-  # uname スタブで Linux を偽装（teardown で確実に削除）
-  STUB_DIR="$(mktemp -d)"
-  cp "$DOTFILES_DIR/test/stubs/uname-linux" "$STUB_DIR/uname"
-
-  run env PATH="$STUB_DIR:$PATH" bash "$DOTFILES_DIR/setup.sh"
-  assert_success
-
-  [ ! -e "$HOME/.config/ghostty/config" ]
+  assert_linked "$HOME/.bash_profile" "$DOTFILES_DIR/.bash_profile"
+  assert_linked "$HOME/.bashrc" "$DOTFILES_DIR/.bashrc"
+  assert_linked "$HOME/.gitconfig" "$DOTFILES_DIR/.gitconfig"
+  assert_linked "$HOME/.gitignore_global" "$DOTFILES_DIR/.gitignore_global"
 }
 
 @test "starship.toml がリンクされること" {
   run bash "$DOTFILES_DIR/setup.sh"
   assert_success
 
-  [ -L "$HOME/.config/starship.toml" ]
-  [ "$(readlink "$HOME/.config/starship.toml")" = "$DOTFILES_DIR/starship.toml" ]
+  assert_linked "$HOME/.config/starship.toml" "$DOTFILES_DIR/starship.toml"
 }
 
-@test "WSL2 で Windows Terminal settings.json がコピーされること" {
-  # uname スタブで Linux を偽装
-  STUB_DIR="$(mktemp -d)"
-  cp "$DOTFILES_DIR/test/stubs/uname-linux" "$STUB_DIR/uname"
+@test "macOS の場合、ghostty/config がリンクされること" {
+  stub_os Darwin
 
-  # 偽の Windows Terminal ディレクトリを /mnt/c/Users 相当に作成
-  fake_wt_dir="$TEST_HOME/mnt_c/Users/testuser/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState"
-  mkdir -p "$fake_wt_dir"
-  echo '{"existing": true}' > "$fake_wt_dir/settings.json"
-
-  # setup.sh 内の /mnt/c/Users を偽パスに差し替えて実行
-  sed "s|/mnt/c/Users|$TEST_HOME/mnt_c/Users|" "$DOTFILES_DIR/setup.sh" > "$STUB_DIR/setup.sh"
-
-  run env DOTFILES_DIR="$DOTFILES_DIR" PATH="$STUB_DIR:$PATH" bash "$STUB_DIR/setup.sh"
+  run bash "$DOTFILES_DIR/setup.sh"
   assert_success
 
-  # シンボリックリンクではなくコピーであること
-  [ -f "$fake_wt_dir/settings.json" ]
-  [ ! -L "$fake_wt_dir/settings.json" ]
-  diff -q "$DOTFILES_DIR/windows-terminal/settings.json" "$fake_wt_dir/settings.json"
-  # 元ファイルがバックアップされていること
-  [ -f "$fake_wt_dir/settings.json.bak" ]
+  assert_linked "$HOME/.config/ghostty/config" "$DOTFILES_DIR/ghostty/config"
 }
 
-@test "WSL2 で Windows Terminal ディレクトリが存在しない場合スキップされること" {
-  STUB_DIR="$(mktemp -d)"
-  cp "$DOTFILES_DIR/test/stubs/uname-linux" "$STUB_DIR/uname"
+@test "Linux の場合、ghostty/config がリンクされないこと" {
+  stub_os Linux
 
-  # /mnt/c/Users が存在しない状態で実行
-  sed "s|/mnt/c/Users|$TEST_HOME/nonexistent|" "$DOTFILES_DIR/setup.sh" > "$STUB_DIR/setup.sh"
-
-  run env DOTFILES_DIR="$DOTFILES_DIR" PATH="$STUB_DIR:$PATH" bash "$STUB_DIR/setup.sh"
+  run bash "$DOTFILES_DIR/setup.sh"
   assert_success
 
-  [[ "$output" == *"Skipped Windows Terminal"* ]]
+  [ ! -e "$HOME/.config/ghostty/config" ]
 }
 
-@test "既存ファイルが .bak にバックアップされること" {
+@test "macOS でも Linux でもない場合、失敗すること" {
+  stub_os FreeBSD
+
+  run bash "$DOTFILES_DIR/setup.sh"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Unsupported OS: FreeBSD"* ]]
+}
+
+@test "既存ファイルがある場合、.bak にバックアップされること" {
   echo "old content" > "$HOME/.bash_profile"
 
   run bash "$DOTFILES_DIR/setup.sh"
   assert_success
 
-  [ -f "$HOME/.bash_profile.bak" ]
-  grep -q "old content" "$HOME/.bash_profile.bak"
+  [ "$(cat "$HOME/.bash_profile.bak")" = "old content" ]
   [ -L "$HOME/.bash_profile" ]
 }
 
-@test "二重実行しても冪等であること" {
+@test ".bak が既にある場合、既存のバックアップを上書きしないこと" {
+  echo "first backup" > "$HOME/.bash_profile.bak"
+  echo "old content" > "$HOME/.bash_profile"
+
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ "$(cat "$HOME/.bash_profile.bak")" = "first backup" ]
+  [ "$(cat "$HOME"/.bash_profile.bak.*)" = "old content" ]
+}
+
+@test "二重実行した場合、バックアップが増えないこと" {
   run bash "$DOTFILES_DIR/setup.sh"
   assert_success
 
@@ -129,5 +119,115 @@ assert_success() {
   assert_success
 
   [ -L "$HOME/.bash_profile" ]
-  [ ! -e "$HOME/.bash_profile.bak" ]
+  [ -z "$(find "$HOME" -name '*.bak*')" ]
+}
+
+@test "既存の .profile がある場合、.profile.bak に退避されること" {
+  echo "old profile" > "$HOME/.profile"
+
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ ! -e "$HOME/.profile" ]
+  [ "$(cat "$HOME/.profile.bak")" = "old profile" ]
+}
+
+@test "リンク元のファイルが無い場合、失敗すること" {
+  empty_dotfiles="$(mktemp -d)"
+
+  run env DOTFILES_DIR="$empty_dotfiles" bash "$DOTFILES_DIR/setup.sh"
+  rm -rf "$empty_dotfiles"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Missing source"* ]]
+  [ ! -L "$HOME/.bash_profile" ]
+}
+
+@test "途中のコマンドが失敗した場合、失敗すること" {
+  echo "not a directory" > "$HOME/.config"
+
+  run bash "$DOTFILES_DIR/setup.sh"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Done!"* ]]
+}
+
+@test "brew がある場合、npm と pnpm の補完が bash_completion.d に生成されること" {
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ "$(cat "$FAKE_HOMEBREW/etc/bash_completion.d/npm")" = "# stub npm completion" ]
+  [ "$(cat "$FAKE_HOMEBREW/etc/bash_completion.d/pnpm")" = "# stub pnpm completion" ]
+}
+
+@test "brew が無い場合、補完がユーザーの bash-completion ディレクトリに生成されること" {
+  cp "$DOTFILES_DIR/test/stubs/npm" "$DOTFILES_DIR/test/stubs/pnpm" "$STUB_DIR/"
+
+  run env PATH="$STUB_DIR:/usr/bin:/bin" bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ "$(cat "$HOME/.local/share/bash-completion/completions/npm")" = "# stub npm completion" ]
+  [ "$(cat "$HOME/.local/share/bash-completion/completions/pnpm")" = "# stub pnpm completion" ]
+}
+
+@test "WSL2 の場合、Windows Terminal の settings.json がシンボリックリンクではなくコピーされること" {
+  stub_os Linux
+  create_windows_terminal_dir
+
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ -f "$WT_STATE_DIR/settings.json" ]
+  [ ! -L "$WT_STATE_DIR/settings.json" ]
+  cmp "$DOTFILES_DIR/windows-terminal/settings.json" "$WT_STATE_DIR/settings.json"
+}
+
+@test "WSL2 で既存の settings.json がある場合、.bak にバックアップされること" {
+  stub_os Linux
+  create_windows_terminal_dir
+  echo '{"original": true}' > "$WT_STATE_DIR/settings.json"
+
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ "$(cat "$WT_STATE_DIR/settings.json.bak")" = '{"original": true}' ]
+}
+
+@test "WSL2 で二重実行した場合、元の settings.json が .bak に残ること" {
+  stub_os Linux
+  create_windows_terminal_dir
+  echo '{"original": true}' > "$WT_STATE_DIR/settings.json"
+
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ "$(cat "$WT_STATE_DIR/settings.json.bak")" = '{"original": true}' ]
+  [ "$(find "$WT_STATE_DIR" -name 'settings.json.bak*' | wc -l)" -eq 1 ]
+}
+
+@test "WSL2 でコピー後に settings.json が編集された場合、再実行で別名にバックアップされること" {
+  stub_os Linux
+  create_windows_terminal_dir
+  echo '{"original": true}' > "$WT_STATE_DIR/settings.json"
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+  echo '{"edited": true}' > "$WT_STATE_DIR/settings.json"
+
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [ "$(cat "$WT_STATE_DIR/settings.json.bak")" = '{"original": true}' ]
+  [ "$(cat "$WT_STATE_DIR"/settings.json.bak.*)" = '{"edited": true}' ]
+  cmp "$DOTFILES_DIR/windows-terminal/settings.json" "$WT_STATE_DIR/settings.json"
+}
+
+@test "WSL2 で Windows Terminal のディレクトリが無い場合、スキップされること" {
+  stub_os Linux
+
+  run bash "$DOTFILES_DIR/setup.sh"
+  assert_success
+
+  [[ "$output" == *"Skipped Windows Terminal"* ]]
 }
