@@ -1,12 +1,12 @@
 #!/bin/bash
-# Run all linters and tests
 set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$DOTFILES_DIR"
 failed=0
 
 echo "=== ShellCheck ==="
-if shellcheck "$DOTFILES_DIR"/setup.sh "$DOTFILES_DIR"/.bash_profile "$DOTFILES_DIR"/.bashrc; then
+if shellcheck setup.sh install-packages-linux.sh lint.sh .bash_profile .bashrc test/*.bats test/stubs/*; then
   echo "✔ ShellCheck passed"
 else
   echo "✘ ShellCheck failed"
@@ -15,7 +15,7 @@ fi
 
 echo ""
 echo "=== taplo (TOML) ==="
-if taplo check "$DOTFILES_DIR/starship.toml"; then
+if taplo check starship.toml; then
   echo "✔ taplo passed"
 else
   echo "✘ taplo failed"
@@ -24,7 +24,7 @@ fi
 
 echo ""
 echo "=== bats (tests) ==="
-if bats "$DOTFILES_DIR/test/"; then
+if bats test/; then
   echo "✔ bats passed"
 else
   echo "✘ bats failed"

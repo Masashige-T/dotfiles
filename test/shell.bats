@@ -101,6 +101,7 @@ require_in_non_login_shell() {
 @test "fnm がある場合、非対話のログインシェルでも fnm の node に PATH が通ること" {
   require_in_login_shell fnm
 
+  # shellcheck disable=SC2016
   login_shell -c '[[ ":$PATH:" == *":$FNM_MULTISHELL_PATH/bin:"* ]]'
 }
 

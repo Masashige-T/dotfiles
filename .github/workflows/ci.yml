@@ -8,27 +8,28 @@ on:
 
 jobs:
   lint-and-test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ShellCheck
-        run: sudo apt-get install -y shellcheck
-
-      - name: Install bats-core
-        run: sudo apt-get install -y bats
-
-      - name: Install taplo
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        env:
+          TAPLO_VERSION: "0.10.0"
         run: |
-          curl -fsSL https://github.com/tamasfe/taplo/releases/latest/download/taplo-linux-x86_64.gz \
-            | gunzip > /usr/local/bin/taplo
-          chmod +x /usr/local/bin/taplo
+          sudo apt-get update
+          sudo apt-get install -y shellcheck bats
+          curl -fsSL "https://github.com/tamasfe/taplo/releases/download/${TAPLO_VERSION}/taplo-linux-x86_64.gz" \
+            | gunzip > "$RUNNER_TEMP/taplo"
+          sudo install -m 755 "$RUNNER_TEMP/taplo" /usr/local/bin/taplo
 
-      - name: ShellCheck
-        run: shellcheck setup.sh .bash_profile .bashrc
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install bash shellcheck bats-core taplo starship fnm rbenv
 
-      - name: taplo (TOML validation)
-        run: taplo check starship.toml
-
-      - name: bats (tests)
-        run: bats test/
+      - name: Lint and test
+        run: ./lint.sh
